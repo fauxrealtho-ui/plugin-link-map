@@ -1,0 +1,909 @@
+{{- /*
+  linkmap.html: a Hugo shortcode that draws a web of every site the blog links to.
+  Usage in any Micro.blog page or post:  {{< linkmap >}}
+  Optional params: section="post"  min="2"  height="680"  layers="post topic follow"
+  The link data is extracted from post content at build time, so the map
+  refreshes whenever Micro.blog rebuilds the site after a new post.
+  Each post's categories ride along in the data ("c"), which drives the Category
+  dropdown, the Category column and the "Shared categories" lines.
+  Plug-in settings (site params) add the blog's older addresses and sort extra domains
+  into the ten site types. They are passed to the script below as JSON.
+*/ -}}
+{{- $section := .Get "section" | default "post" -}}
+{{- $min := .Get "min" | default "2" -}}
+{{- $height := .Get "height" | default "680" -}}
+{{- $layers := .Get "layers" | default "post topic follow" -}}
+{{- $own := urls.Parse site.BaseURL -}}
+{{- $other := site.Params.linkmap_other_domains | default "" -}}
+{{- $fields := dict "N" "linkmap_national" "L" "linkmap_local" "I" "linkmap_independent" "A" "linkmap_academic" "R" "linkmap_reference" "V" "linkmap_video" "M" "linkmap_audio" "B" "linkmap_books" "O" "linkmap_organizations" "S" "linkmap_social" -}}
+{{- $types := slice -}}
+{{- range $code, $key := $fields -}}
+  {{- with index site.Params $key -}}
+    {{- $types = $types | append (dict "code" $code "domains" (string .)) -}}
+  {{- end -}}
+{{- end -}}
+{{- $posts := where site.RegularPages "Type" $section -}}
+{{- $data := slice -}}
+{{- range $posts -}}
+  {{- if ne .Permalink $.Page.Permalink -}}
+  {{- $links := slice -}}
+  {{- range findRE `(?s)<a\s[^>]*href="https?://[^"]+"[^>]*>.*?</a>` .Content -}}
+    {{- $href := replaceRE `(?s)^<a\s[^>]*href="([^"]+)".*$` "$1" . | htmlUnescape -}}
+    {{- $text := replaceRE `(?s)^<a[^>]*>(.*)</a>$` "$1" . | plainify | htmlUnescape -}}
+    {{- $text = trim $text " \n\t\r" | truncate 140 -}}
+    {{- $links = $links | append (dict "h" $href "x" $text) -}}
+  {{- end -}}
+  {{- if $links -}}
+    {{- $title := .Title | default (.Summary | plainify | htmlUnescape | truncate 80) -}}
+    {{- $cats := slice -}}
+    {{- with .Params.categories -}}
+    {{- $cats = . -}}
+    {{- end -}}
+    {{- $data = $data | append (dict "d" (.Date.Format "2006-01-02") "u" .Permalink "t" $title "l" $links "c" $cats) -}}
+  {{- end -}}
+  {{- end -}}
+{{- end -}}
+<figure class="linkmap" data-min="{{ $min }}" data-height="{{ $height }}" data-own="{{ $own.Host }}" data-own-extra="{{ $other }}" data-hub="{{ site.Title }}" data-layers="{{ $layers }}">
+  <div class="lm-controls">
+    <div class="lm-views" role="group" aria-label="View">
+      <button type="button" class="lm-view" data-view="map" aria-pressed="true">Map</button>
+      <button type="button" class="lm-view" data-view="list" aria-pressed="false">List</button>
+    </div>
+    <label>Period
+      <select class="lm-range">
+        <option value="all">All time</option>
+        <option value="365">Past year</option>
+        <option value="90">Past 90 days</option>
+      </select>
+    </label>
+    <label class="lm-catlabel">Category
+      <select class="lm-cat"><option value="">All categories</option></select>
+    </label>
+    <label>Show
+      <select class="lm-min">
+        <option value="top40">40 most-linked sites</option>
+        <option value="5">Sites linked 5+ times</option>
+        <option value="3">Sites linked 3+ times</option>
+        <option value="2">Sites linked 2+ times</option>
+        <option value="1">Every site</option>
+      </select>
+    </label>
+    <label class="lm-find">Find a site
+      <input class="lm-search" type="search" placeholder="nytimes.com" autocomplete="off">
+    </label>
+  </div>
+  <div class="lm-legend" role="group" aria-label="Show or hide site types"></div>
+  <div class="lm-layers"></div>
+  <div class="lm-mapview">
+    <div class="lm-stage">
+      <svg class="lm-svg"></svg>
+      <div class="lm-tip" hidden aria-hidden="true"></div>
+      <button type="button" class="lm-zoom" aria-pressed="false">Zoom</button>
+    </div>
+    <p class="lm-hint">Tap or click a site to see its links. With a keyboard, tab into the map and use the arrow keys, then press Enter. Turn on Zoom to pinch, drag or scroll the map.</p>
+  </div>
+  <div class="lm-listview" hidden>
+    <div class="lm-tablebox">
+      <table class="lm-table">
+        <caption class="lm-vh">Sites this blog links to. Select a site name to show its links.</caption>
+        <thead><tr>
+          <th scope="col"><button type="button" data-sort="id">Site</button></th>
+          <th scope="col"><button type="button" data-sort="type">Type</button></th>
+          <th scope="col" class="lm-num"><button type="button" data-sort="n">Links</button></th>
+          <th scope="col" class="lm-num lm-hide-narrow"><button type="button" data-sort="posts">Posts</button></th>
+          <th scope="col" class="lm-num"><button type="button" data-sort="last">Last linked</button></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+  <figcaption class="lm-summary">Loading the link map…</figcaption>
+  <div class="lm-panel"></div>
+  <div class="lm-vh lm-status" role="status" aria-live="polite"></div>
+  <noscript><p>The link map needs JavaScript.</p></noscript>
+  <script type="application/json" class="lm-data">{{ $data | jsonify | safeJS }}</script>
+  <script type="application/json" class="lm-types">{{ $types | jsonify | safeJS }}</script>
+</figure>
+<style>
+.linkmap { --lm-fg: currentColor; --lm-line: color-mix(in srgb, currentColor 18%, transparent); --lm-ctl: color-mix(in srgb, currentColor 60%, transparent); --lm-bg: Canvas; margin: 1.5rem 0; font: inherit; color: inherit; }
+.linkmap .lm-vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.linkmap button, .linkmap select, .linkmap input { font: inherit; color: inherit; }
+.linkmap option { color: #1d1d1f; background-color: #fff; }
+.linkmap .lm-controls { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: end; font-size: .9375rem; margin-bottom: .75rem; }
+.linkmap .lm-controls label { display: flex; flex-direction: column; gap: .25rem; }
+.linkmap .lm-controls select, .linkmap .lm-controls input { background: transparent; border: 1px solid var(--lm-ctl); border-radius: 4px; padding: .45rem .55rem; min-height: 44px; box-sizing: border-box; font-size: max(16px, 1em); }
+.linkmap .lm-find { flex: 1 1 12rem; }
+.linkmap .lm-views { display: inline-flex; border: 1px solid var(--lm-ctl); border-radius: 6px; overflow: hidden; }
+.linkmap .lm-views button { background: transparent; border: 0; padding: .45rem 1rem; min-height: 44px; min-width: 4.5rem; cursor: pointer; }
+.linkmap .lm-views button + button { border-left: 1px solid var(--lm-ctl); }
+.linkmap .lm-views button[aria-pressed="true"] { background: currentColor; }
+.linkmap .lm-views button[aria-pressed="true"] span { color: var(--lm-bg); }
+.linkmap .lm-legend { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+.linkmap .lm-legend button { font-size: .875rem; background: transparent; border: 1px solid var(--lm-ctl); border-radius: 999px; padding: .3rem .75rem; min-height: 36px; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; }
+.linkmap .lm-legend svg { width: 14px; height: 14px; flex: none; }
+.linkmap .lm-legend button[aria-pressed="false"] { text-decoration: line-through; border-style: dashed; }
+.linkmap .lm-legend button[aria-pressed="false"] svg { opacity: .35; }
+.linkmap .lm-layers { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .6rem; }
+.linkmap .lm-layers-label { font-size: .875rem; margin-right: .2rem; }
+.linkmap .lm-layers button { font-size: .875rem; background: transparent; border: 1px solid var(--lm-ctl); border-radius: 999px; padding: .3rem .75rem; min-height: 36px; cursor: pointer; display: inline-flex; align-items: center; gap: .4rem; }
+.linkmap .lm-layers .lm-lineswatch { width: 24px; height: 12px; flex: none; }
+.linkmap .lm-layers button[aria-pressed="false"] { border-style: dashed; color: color-mix(in srgb, currentColor 70%, transparent); }
+.linkmap .lm-layers button[aria-pressed="false"] .lm-lineswatch { opacity: .35; }
+.linkmap .lm-layers button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
+.linkmap .lm-stage { position: relative; border: 1px solid var(--lm-line); border-radius: 6px; overflow: hidden; touch-action: pan-y pinch-zoom; }
+.linkmap .lm-stage.lm-zooming { touch-action: none; }
+.linkmap .lm-svg { display: block; width: 100%; }
+.linkmap .lm-stage.lm-zooming .lm-svg { cursor: grab; }
+.linkmap .lm-svg text { font: inherit; font-size: 12px; fill: var(--lm-fg); paint-order: stroke; stroke: var(--lm-bg); stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+.linkmap.lm-narrow .lm-svg text { font-size: 13px; }
+.linkmap .lm-svg .lm-hub-label { font-weight: 600; }
+.linkmap .lm-svg .lm-edge { pointer-events: none; }
+.linkmap .lm-svg .lm-node { cursor: pointer; }
+.linkmap .lm-svg .lm-node:focus { outline: none; }
+.linkmap .lm-svg .lm-shape { stroke: var(--lm-bg); stroke-width: 1px; }
+.linkmap .lm-svg .lm-ring { fill: none; stroke: none; }
+.linkmap .lm-svg .lm-node.lm-on .lm-ring { stroke: var(--lm-fg); stroke-width: 2px; }
+.linkmap .lm-svg .lm-node:focus-visible .lm-ring { stroke: var(--lm-fg); stroke-width: 3px; stroke-dasharray: 3 2; }
+.linkmap .lm-svg.lm-dim .lm-node:not(.lm-near) { opacity: .2; }
+.linkmap .lm-svg.lm-dim .lm-edge:not(.lm-near) { opacity: .03; }
+.linkmap .lm-svg .lm-weak { display: none; }
+.linkmap .lm-svg.lm-dim .lm-weak.lm-near { display: inline; }
+.linkmap .lm-zoom { position: absolute; top: .5rem; right: .5rem; background: var(--lm-bg); border: 1px solid var(--lm-ctl); border-radius: 4px; padding: .35rem .75rem; min-height: 40px; cursor: pointer; font-size: .875rem; }
+.linkmap .lm-zoom[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 0 0 1px currentColor; }
+.linkmap .lm-tip { position: absolute; pointer-events: none; max-width: 16rem; background: var(--lm-bg); border: 1px solid var(--lm-ctl); border-radius: 4px; padding: .4rem .6rem; font-size: .875rem; line-height: 1.4; box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
+.linkmap .lm-tip b { display: block; }
+.linkmap .lm-hint, .linkmap .lm-summary { font-size: .9375rem; margin: .5rem 0 0; }
+.linkmap .lm-panel:not(:empty) { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--lm-line); }
+.linkmap .lm-detail h3 { margin: 0 0 .15rem; font-size: 1.15rem; }
+.linkmap .lm-detail h3:focus { outline: none; }
+.linkmap .lm-detail h3:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.linkmap .lm-detail .lm-meta { margin: 0 0 .6rem; font-size: .9375rem; }
+.linkmap .lm-detail ul { margin: 0 0 .75rem; padding-left: 1.1rem; }
+.linkmap .lm-detail li { margin-bottom: .6rem; line-height: 1.4; }
+.linkmap .lm-detail li small { font-size: .875rem; }
+.linkmap .lm-detail .lm-near-list, .linkmap .lm-detail .lm-cat-list { line-height: 1.9; }
+.linkmap .lm-detail .lm-cat-list { margin: 0 0 .75rem; font-size: .9375rem; }
+.linkmap .lm-linkbtn { background: none; border: 0; padding: .15rem 0; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left; }
+.linkmap .lm-tablebox { overflow-x: auto; }
+.linkmap .lm-table { width: 100%; border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.linkmap .lm-table thead th { text-align: left; border-bottom: 2px solid var(--lm-ctl); padding: 0; white-space: nowrap; }
+.linkmap .lm-table thead th button { background: none; border: 0; padding: .5rem; min-height: 44px; font-weight: 600; cursor: pointer; }
+.linkmap .lm-table th[aria-sort="ascending"] button::after { content: " ▲"; font-size: .7em; }
+.linkmap .lm-table th[aria-sort="descending"] button::after { content: " ▼"; font-size: .7em; }
+.linkmap .lm-table td { padding: .5rem; border-bottom: 1px solid var(--lm-line); vertical-align: top; }
+.linkmap .lm-table .lm-num { text-align: right; }
+.linkmap .lm-table tbody .lm-linkbtn { display: flex; align-items: center; gap: .45rem; min-height: 28px; font-weight: 600; overflow-wrap: break-word; word-break: normal; }
+.linkmap .lm-table tbody .lm-linkbtn svg { width: 12px; height: 12px; flex: none; }
+.linkmap .lm-detail .lm-linkbtn { font-weight: inherit; }
+.linkmap .lm-table tr.lm-detailrow td { padding: .75rem .5rem 1rem 1.5rem; }
+@media (max-width: 560px) { .linkmap .lm-hide-narrow { display: none; } .linkmap .lm-table { font-size: .875rem; } }
+@media (prefers-reduced-motion: no-preference) { .linkmap .lm-svg .lm-node, .linkmap .lm-svg .lm-edge { transition: opacity .15s; } }
+</style>
+<script>
+(function () {
+  var D3_SRC = "https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js";
+
+  /* Information types, assigned by destination domain. Codes:
+     N national news, L local news, I independent blogs, A academic, R reference and archives,
+     V video, M audio and music, B books, O organizations and tools, S social platforms.
+     This is a short starter list of widely linked sites. Each blog adds its own domains in the
+     plug-in settings, and those entries take priority over the list below. Anything still
+     unmatched is sorted by the pattern rules in typeOf(), then falls back to O. */
+  var TYPES = {
+    A: "arxiv.org dl.acm.org jstor.org journals.sagepub.com link.springer.com nature.com nber.org papers.ssrn.com pewresearch.org pmc.ncbi.nlm.nih.gov pubmed.ncbi.nlm.nih.gov rand.org researchgate.net science.org scholar.google.com tandfonline.com thelancet.com wiley.com",
+    B: "bookshop.org goodreads.com hachettebookgroup.com harpercollins.com macmillan.com openlibrary.org penguinrandomhouse.com simonandschuster.com thestorygraph.com versobooks.com",
+    I: "kottke.org daringfireball.net",
+    L: "",
+    M: "open.spotify.com podcasts.apple.com soundcloud.com overcast.fm pocketcasts.com",
+    N: "404media.co abcnews.go.com abcnews.com aljazeera.com apnews.com arstechnica.com axios.com bbc.co.uk bbc.com bloomberg.com businessinsider.com cbc.ca cbsnews.com cnn.com economist.com engadget.com forbes.com fortune.com ft.com gizmodo.com hbr.org latimes.com motherjones.com nbcnews.com newyorker.com niemanlab.org npr.org nymag.com nytimes.com pbs.org politico.com propublica.org qz.com reuters.com salon.com scientificamerican.com semafor.com slate.com techcrunch.com theatlantic.com theconversation.com theguardian.com theverge.com time.com usatoday.com vice.com vox.com washingtonpost.com wired.com wsj.com",
+    O: "",
+    R: "archive.org archive.ph dictionary.com developer.mozilla.org en.m.wikipedia.org en.wikipedia.org gutenberg.org indieweb.org knowyourmeme.com merriam-webster.com w3.org web.archive.org",
+    S: "bsky.app facebook.com instagram.com linkedin.com mastodon.social reddit.com threads.com threads.net twitter.com x.com",
+    V: "tiktok.com twitch.tv vimeo.com youtube.com"
+  };
+  var TYPE_NAMES = { N: "National news & magazines", L: "Local & regional news", I: "Independent blogs & newsletters", A: "Academic & research", R: "Reference & archives", V: "Video", M: "Audio, music & podcasts", B: "Books & publishers", O: "Organizations, companies & tools", S: "Social platforms" };
+  var GROUP_OF = { N: "News", L: "News", I: "Independent web", A: "Research & reference", R: "Research & reference", V: "Video & audio", M: "Video & audio", B: "Books", O: "Everything else", S: "Everything else" };
+  var GROUPS = ["News", "Independent web", "Research & reference", "Video & audio", "Books", "Everything else"];
+
+  /* Each color reaches at least 3:1 against white and against a near-black page. */
+  var COLORS = { "News": "#3d74c4", "Independent web": "#d9622b", "Research & reference": "#3a9a62", "Video & audio": "#9a5bc0", "Books": "#9a7410", "Everything else": "#80858e" };
+  var SHAPE_NAMES = { "News": "symbolCircle", "Independent web": "symbolSquare", "Research & reference": "symbolTriangle", "Video & audio": "symbolDiamond", "Books": "symbolStar", "Everything else": "symbolWye" };
+
+  /* Kinds of lines the map can draw. "post" is the original layer and always drives the layout;
+     the others are overlays. A page turns overlays on with data-layers="post topic follow". */
+  var LAYERS = {
+    post: { label: "Same post", sentence: "a solid line joins two sites when one post links to both", near: "Linked in the same posts as " },
+    topic: { label: "Shared categories", sentence: "a dashed line joins sites linked from posts in the same categories", near: "Linked from posts in the same categories as " },
+    follow: { label: "Follow-up posts", sentence: "a curved dotted line joins two sites when a post linking one of them links back to an earlier post here that links the other", near: "Joined through follow-up posts to " }
+  };
+  var LAYER_ORDER = ["post", "topic", "follow"];
+  var DASH = { post: null, topic: "5 4", follow: "0.5 4" };
+
+  var SKIP = /(^|\.)(cdn\.uploads\.micro\.blog|uploads\.micro\.blog)$/;
+  var POST_PATH = /^\/\d{4}\/\d{2}\/\d{2}\//;
+  var counter = 0;
+
+  var lookup = {};
+  Object.keys(TYPES).forEach(function (code) { TYPES[code].split(" ").filter(Boolean).forEach(function (d) { lookup[d] = code; }); });
+
+  /* Domains from the plug-in settings. They come after the starter list, so they win. */
+  function cleanDomain(d) { return d.toLowerCase().replace(/^https?:\/\//, "").replace(/^(www|m|mobile|amp)\./, "").replace(/\/.*$/, ""); }
+  (function () {
+    var el = document.querySelector(".linkmap .lm-types"), extra = [];
+    try { extra = JSON.parse((el && el.textContent) || "[]") || []; } catch (e) { extra = []; }
+    extra.forEach(function (t) {
+      var code = String((t && t.code) || "").toUpperCase();
+      if (!TYPE_NAMES[code]) return;
+      String(t.domains || "").split(/[\s,]+/).map(cleanDomain).filter(Boolean).forEach(function (d) { lookup[d] = code; });
+    });
+  })();
+
+  function typeOf(host) {
+    if (host.indexOf("micro.blog/") === 0) return host === "micro.blog/books" ? "B" : "I";
+    for (var h = host; h.indexOf(".") > 0; h = h.slice(h.indexOf(".") + 1)) if (lookup[h]) return lookup[h];
+    if (/wikipedia\.org$|archive\.(org|ph|today|is)$/.test(host)) return "R";
+    if (/\.edu$|\.ac\.[a-z]+$|arxiv\.org$|doi\.org$/.test(host)) return "A";
+    if (/substack\.com$|\.ghost\.io$|bearblog\.dev$|\.micro\.blog$|blogspot\.com$|wordpress\.com$|buttondown\.(email|com)$|beehiiv\.com$|tumblr\.com$|medium\.com$/.test(host)) return "I";
+    if (/youtube\.com$|vimeo\.com$|tiktok\.com$/.test(host)) return "V";
+    if (/spotify\.com$|bandcamp\.com$|soundcloud\.com$|podcasts\.apple\.com$/.test(host)) return "M";
+    return "O";
+  }
+
+  /* The page's background color, read from the nearest ancestor that sets one. It is used for label
+     halos and the tooltip. Canvas is only the fallback, because many themes switch to dark colors
+     without setting color-scheme, and then Canvas stays white. */
+  function pageBackground(el) {
+    for (var n = el.parentElement; n; n = n.parentElement) {
+      var c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(c)) return c;
+    }
+    return "";
+  }
+
+  function cleanHost(u) { return u.hostname.toLowerCase().replace(/^(www|m|mobile|amp)\./, ""); }
+
+  function isOwnHost(host, ownHosts) {
+    return ownHosts.some(function (o) { return host === o || host.endsWith("." + o); });
+  }
+
+  function siteOf(url, ownHosts) {
+    var u;
+    try { u = new URL(url); } catch (e) { return null; }
+    var host = cleanHost(u);
+    if (host === "youtu.be") host = "youtube.com";
+    if (isOwnHost(host, ownHosts)) return null;
+    if (SKIP.test(host)) return null;
+    if (host === "micro.blog") {
+      var first = u.pathname.split("/")[1];
+      if (!first || first === "uploads") return null;
+      if (first === "books") return "micro.blog/books";
+      return "micro.blog/" + first.toLowerCase();
+    }
+    return host;
+  }
+
+  /* Path of one of this blog's own posts, or null. Matches across old and new domains. */
+  function ownPostPath(url, ownHosts) {
+    var u;
+    try { u = new URL(url, location.href); } catch (e) { return null; }
+    if (!isOwnHost(cleanHost(u), ownHosts)) return null;
+    return POST_PATH.test(u.pathname) ? u.pathname : null;
+  }
+
+  function pathOf(url) { try { return new URL(url, location.href).pathname; } catch (e) { return url; } }
+
+  function loadD3(done) {
+    if (window.d3 && window.d3.forceSimulation) return done();
+    var existing = document.querySelector("script[data-lm-d3]");
+    if (existing) { existing.addEventListener("load", done); return; }
+    var s = document.createElement("script");
+    s.src = D3_SRC; s.async = true; s.crossOrigin = "anonymous"; s.setAttribute("data-lm-d3", "");
+    s.addEventListener("load", done);
+    document.head.appendChild(s);
+  }
+
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { if (k === "text") n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]); });
+    (kids || []).forEach(function (c) { if (c != null) n.append(c); });
+    return n;
+  }
+
+  function symbolPath(group, area) { return window.d3.symbol(window.d3[SHAPE_NAMES[group]], area)(); }
+
+  function swatch(group, px) {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+    s.setAttribute("viewBox", "-7 -7 14 14"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false");
+    p.setAttribute("d", symbolPath(group, px || 60)); p.setAttribute("fill", COLORS[group]);
+    s.append(p);
+    return s;
+  }
+
+  function lineSwatch(key) {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+    s.setAttribute("viewBox", "0 0 28 14"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false"); s.setAttribute("class", "lm-lineswatch");
+    p.setAttribute("d", key === "follow" ? "M2 11 Q14 -1 26 11" : "M2 7 L26 7");
+    p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", key === "follow" ? "2.5" : "2"); p.setAttribute("stroke-linecap", "round");
+    if (DASH[key]) p.setAttribute("stroke-dasharray", key === "follow" ? "0.5 4.5" : "5 3");
+    s.append(p);
+    return s;
+  }
+
+  function topEntries(map, k) {
+    return Array.from(map || []).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }).slice(0, k);
+  }
+
+  function cosine(a, b) {
+    var dot = 0, na = 0, nb = 0;
+    a.forEach(function (v, k) { na += v * v; var w = b.get(k); if (w) dot += v * w; });
+    b.forEach(function (v) { nb += v * v; });
+    return na && nb ? dot / Math.sqrt(na * nb) : 0;
+  }
+
+  function init(root) {
+    var d3 = window.d3;
+    root.setAttribute("data-ready", "");
+    var uid = "lm" + (++counter);
+    var raw = [];
+    try { raw = JSON.parse(root.querySelector(".lm-data").textContent || "[]") || []; } catch (e) { raw = []; }
+    var pageBg = pageBackground(root);
+    if (pageBg) root.style.setProperty("--lm-bg", pageBg);
+    var ownHosts = [root.dataset.own, location.hostname].concat((root.dataset.ownExtra || "").split(/[\s,]+/)).filter(Boolean).map(cleanDomain);
+    var hubName = root.dataset.hub || "This site";
+    var layerKeys = (root.dataset.layers || "post").split(/\s+/).filter(function (k) { return LAYERS[k]; });
+    if (layerKeys.indexOf("post") < 0) layerKeys.unshift("post");
+
+    /* Label halos and the tooltip use the page background, unless the theme sets --lm-bg itself. */
+    if (!root.style.getPropertyValue("--lm-bg")) {
+      for (var a = root; a; a = a.parentElement) {
+        var bg = getComputedStyle(a).backgroundColor;
+        if (bg && bg !== "transparent" && !/rgba\(.*,\s*0\)$/.test(bg)) { root.style.setProperty("--lm-bg", bg); break; }
+      }
+    }
+
+    /* One row per outbound link, plus the post's categories and the blog's own posts it points back to. */
+    var links = [], refs = [], catPosts = new Map();
+    raw.forEach(function (p) {
+      var seen = {}, cats = Array.isArray(p.c) ? p.c.filter(Boolean) : (p.c ? [p.c] : []);
+      var key = pathOf(p.u), hasOut = false;
+      (p.l || []).forEach(function (l) {
+        var back = ownPostPath(l.h, ownHosts);
+        if (back) { if (back !== key) refs.push({ from: key, to: back }); return; }
+        var site = siteOf(l.h, ownHosts);
+        if (!site || seen[l.h]) return;
+        seen[l.h] = true; hasOut = true;
+        links.push({ site: site, url: l.h, text: l.x || l.h, date: p.d, post: p.u, postKey: key, postTitle: p.t || p.d, cats: cats });
+      });
+      if (hasOut) cats.forEach(function (c) { catPosts.set(c, (catPosts.get(c) || 0) + 1); });
+    });
+    var hasCats = catPosts.size > 0;
+    if (!hasCats) layerKeys = layerKeys.filter(function (k) { return k !== "topic"; });
+    if (!refs.length) layerKeys = layerKeys.filter(function (k) { return k !== "follow"; });
+
+    var q = function (s) { return root.querySelector(s); };
+    var rangeSel = q(".lm-range"), minSel = q(".lm-min"), search = q(".lm-search"), catSel = q(".lm-cat");
+    var legend = q(".lm-legend"), svgEl = q(".lm-svg"), tip = q(".lm-tip"), stage = q(".lm-stage");
+    var mapView = q(".lm-mapview"), listView = q(".lm-listview"), tbody = q(".lm-table tbody");
+    var summary = q(".lm-summary"), panel = q(".lm-panel"), status = q(".lm-status"), zoomBtn = q(".lm-zoom");
+    var datalist = el("datalist", { id: uid + "-sites" });
+    search.setAttribute("list", uid + "-sites"); search.after(datalist);
+    summary.id = uid + "-summary";
+
+    /* Category dropdown: use the one in the markup, or add one after Period. */
+    if (!catSel) {
+      catSel = el("select", { class: "lm-cat" });
+      var catLabel = el("label", { class: "lm-catlabel" }, ["Category", catSel]);
+      rangeSel.closest("label").after(catLabel);
+    }
+    var catWrap = catSel.closest("label");
+    if (!hasCats) { if (catWrap) catWrap.hidden = true; }
+    else {
+      catSel.replaceChildren(el("option", { value: "", text: "All categories" }));
+      Array.from(catPosts.keys()).sort(function (x, y) { return x.localeCompare(y); }).forEach(function (c) {
+        catSel.append(el("option", { value: c, text: c + " (" + catPosts.get(c) + ")" }));
+      });
+      var fromHash = decodeURIComponent((location.hash.match(/category=([^&]+)/) || [])[1] || "");
+      if (fromHash && catPosts.has(fromHash)) catSel.value = fromHash;
+    }
+
+    /* Category column for the list view, so the table can sort by category. */
+    var catHead = q('.lm-table th button[data-sort="cat"]');
+    if (hasCats && !catHead) {
+      var typeTh = q('.lm-table th button[data-sort="type"]').closest("th");
+      typeTh.after(el("th", { scope: "col", class: "lm-hide-narrow" }, [el("button", { type: "button", "data-sort": "cat", text: "Category" })]));
+    }
+    var colCount = root.querySelectorAll(".lm-table thead th").length;
+    if (hasCats && !q(".lm-listnote")) listView.append(el("p", { class: "lm-hint lm-listnote", text: "Category shows where a site turns up most, adjusted for how often this blog posts in each category." }));
+
+    var narrow = root.clientWidth < 600;
+    root.classList.toggle("lm-narrow", narrow);
+    minSel.value = narrow ? "top40" : (root.dataset.min || "2");
+    if (!minSel.value) minSel.value = "top40";
+
+    var hidden = {}, layerOn = { post: true };
+    var S = { view: narrow ? "list" : "map", nodes: [], byId: {}, nb: {}, edges: {}, rows: [], selected: null, focus: 0, sort: { key: "n", dir: -1 }, zoom: false };
+    var fmtDate = function (iso) { return new Date(iso + "T12:00:00").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+    var plural = function (n, word) { return n.toLocaleString() + " " + word + (n === 1 ? "" : "s"); };
+    var mainCat = function (d) { return d.fit || ""; };
+    var describe = function (d) { return d.id + ", " + TYPE_NAMES[d.code] + ", " + plural(d.n, "link") + " in " + plural(d.posts, "post") + ", last linked " + fmtDate(d.last) + (hasCats && mainCat(d) ? ", category " + mainCat(d) : ""); };
+    var announce = function (text) { status.textContent = ""; setTimeout(function () { status.textContent = text; }, 60); };
+
+    /* Legend toggles carry the same shape and color as the map. */
+    GROUPS.forEach(function (g) {
+      var b = el("button", { type: "button", "aria-pressed": "true" }, [swatch(g), g]);
+      b.addEventListener("click", function () {
+        hidden[g] = !hidden[g];
+        b.setAttribute("aria-pressed", hidden[g] ? "false" : "true");
+        update();
+        announce((hidden[g] ? "Hiding " : "Showing ") + g + ". " + plural(S.nodes.length, "site") + " shown.");
+      });
+      legend.append(b);
+    });
+
+    /* Line toggles, only when the page asks for more than one kind of line. */
+    if (layerKeys.length > 1) {
+      var layerBox = q(".lm-layers") || el("div", { class: "lm-layers" });
+      layerBox.setAttribute("role", "group"); layerBox.setAttribute("aria-label", "Lines to draw");
+      layerBox.replaceChildren(el("span", { class: "lm-layers-label", "aria-hidden": "true", text: "Lines" }));
+      layerKeys.forEach(function (k) {
+        var b = el("button", { type: "button", "aria-pressed": layerOn[k] ? "true" : "false", "data-layer": k }, [lineSwatch(k), LAYERS[k].label]);
+        b.addEventListener("click", function () {
+          layerOn[k] = !layerOn[k];
+          b.setAttribute("aria-pressed", layerOn[k] ? "true" : "false");
+          applyLayers();
+          writeSummary();
+          if (S.view === "map") renderPanel(false);
+          announce((layerOn[k] ? "Showing " : "Hiding ") + LAYERS[k].label.toLowerCase() + " lines.");
+        });
+        layerBox.append(b);
+      });
+      if (!layerBox.parentNode) legend.after(layerBox);
+    }
+
+    root.querySelectorAll(".lm-view").forEach(function (b) {
+      var label = el("span", { text: b.textContent }); b.replaceChildren(label);
+      b.addEventListener("click", function () { setView(b.dataset.view); });
+    });
+
+    function setView(v) {
+      S.view = v;
+      root.querySelectorAll(".lm-view").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.view === v ? "true" : "false"); });
+      mapView.hidden = v !== "map";
+      listView.hidden = v !== "list";
+      if (v === "map") renderMap(); else renderTable();
+      renderPanel(false);
+    }
+
+    function inRange(l) {
+      if (rangeSel.value === "all") return true;
+      var cutoff = new Date(Date.now() - Number(rangeSel.value) * 864e5).toISOString().slice(0, 10);
+      return l.date >= cutoff;
+    }
+    function currentLinks(ignoreCat) {
+      var c = catSel.value;
+      return links.filter(function (l) { return inRange(l) && (ignoreCat || !c || l.cats.indexOf(c) >= 0); });
+    }
+
+    function addEdge(store, nb, x, y, w) {
+      var k = x < y ? x + "|" + y : y + "|" + x;
+      store.set(k, (store.get(k) || 0) + w);
+      (nb[x] = nb[x] || new Set()).add(y);
+      (nb[y] = nb[y] || new Set()).add(x);
+    }
+    /* Overlays show their strongest lines up front; the rest appear when a site is hovered or selected. */
+    function markStrong(edges, nodeCount, byId) {
+      var cap = Math.round(Math.max(30, Math.min(120, nodeCount * 0.6)));
+      edges.sort(function (a, b) { return b.w - a.w || (byId[b.source].n + byId[b.target].n) - (byId[a.source].n + byId[a.target].n); });
+      edges.forEach(function (e, i) { e.strong = i < cap; });
+      return edges;
+    }
+    function toEdges(store) {
+      var out = [];
+      store.forEach(function (w, k) { var p = k.split("|"); out.push({ source: p[0], target: p[1], w: w }); });
+      return out;
+    }
+
+    /* Work out which sites are shown and which pairs of sites are joined on each layer. */
+    function compute() {
+      var rows = currentLinks(false);
+      /* Category profile per site across the whole period, so "Shared categories" compares overall habits. */
+      var prof = new Map(), catTotal = new Map(), allTotal = 0;
+      if (hasCats) currentLinks(true).forEach(function (l) {
+        var m = prof.get(l.site); if (!m) prof.set(l.site, m = new Map());
+        l.cats.forEach(function (c) { m.set(c, (m.get(c) || 0) + 1); catTotal.set(c, (catTotal.get(c) || 0) + 1); allTotal++; });
+      });
+      /* A site's category for the list view: where it turns up most, weighted against how often the blog posts in that category,
+         so broad categories like AI don't claim every site. */
+      var fitOf = function (m, n) {
+        var siteTotal = 0; m.forEach(function (v) { siteTotal += v; });
+        if (!siteTotal) return "";
+        var maxK = 0; m.forEach(function (v) { if (v > maxK) maxK = v; });
+        var floor = Math.min(maxK, Math.max(2, Math.ceil(0.2 * n)));
+        var best = "", bestScore = -Infinity;
+        m.forEach(function (k, c) {
+          if (k < floor) return;
+          var score = k * Math.log2((k / siteTotal) / (catTotal.get(c) / allTotal));
+          if (score > bestScore || (score === bestScore && c < best)) { best = c; bestScore = score; }
+        });
+        return best;
+      };
+      var nodes = [];
+      d3.group(rows, function (l) { return l.site; }).forEach(function (v, site) {
+        var code = typeOf(site), group = GROUP_OF[code];
+        if (hidden[group]) return;
+        nodes.push({ id: site, code: code, group: group, links: v, n: v.length, posts: new Set(v.map(function (l) { return l.post; })).size, last: d3.max(v, function (l) { return l.date; }), prof: prof.get(site) || new Map() });
+        nodes[nodes.length - 1].fit = hasCats ? fitOf(nodes[nodes.length - 1].prof, v.length) : "";
+      });
+      nodes.sort(function (a, b) { return b.n - a.n || a.id.localeCompare(b.id); });
+      if (minSel.value === "top40") nodes = nodes.slice(0, 40);
+      else nodes = nodes.filter(function (d) { return d.n >= Number(minSel.value); });
+      var byId = {}; nodes.forEach(function (n) { byId[n.id] = n; });
+
+      var sitesByPost = new Map();
+      rows.forEach(function (l) {
+        if (!byId[l.site]) return;
+        var s = sitesByPost.get(l.postKey); if (!s) sitesByPost.set(l.postKey, s = new Set());
+        s.add(l.site);
+      });
+
+      var nb = { post: {}, topic: {}, follow: {} }, store = { post: new Map(), topic: new Map(), follow: new Map() };
+
+      /* Same post: two sites linked from one post. */
+      sitesByPost.forEach(function (set) {
+        var sites = Array.from(set).sort();
+        for (var i = 0; i < sites.length; i++) for (var j = i + 1; j < sites.length; j++) addEdge(store.post, nb.post, sites[i], sites[j], 1);
+      });
+
+      /* Shared categories: each site keeps its three closest matches by category mix (cosine 0.7 or higher). */
+      if (layerKeys.indexOf("topic") >= 0) {
+        nodes.forEach(function (a) {
+          if (!a.prof.size) return;
+          var best = [];
+          nodes.forEach(function (b) {
+            if (a === b || !b.prof.size) return;
+            var c = cosine(a.prof, b.prof);
+            if (c >= 0.7) best.push([b.id, c]);
+          });
+          best.sort(function (x, y) { return y[1] - x[1] || byId[y[0]].n - byId[x[0]].n; }).slice(0, 3).forEach(function (m) {
+            var k = a.id < m[0] ? a.id + "|" + m[0] : m[0] + "|" + a.id;
+            if (!store.topic.has(k)) addEdge(store.topic, nb.topic, a.id, m[0], m[1]);
+          });
+        });
+      }
+
+      /* Follow-up posts: a post that links back to an earlier post on this blog joins the sites in both. */
+      if (layerKeys.indexOf("follow") >= 0) {
+        refs.forEach(function (r) {
+          var A = sitesByPost.get(r.from), B = sitesByPost.get(r.to);
+          if (!A || !B) return;
+          A.forEach(function (x) { B.forEach(function (y) { if (x !== y) addEdge(store.follow, nb.follow, x, y, 1); }); });
+        });
+      }
+
+      S.rows = rows; S.nodes = nodes; S.byId = byId; S.nb = nb;
+      S.edges = { post: toEdges(store.post), topic: markStrong(toEdges(store.topic), nodes.length, byId), follow: markStrong(toEdges(store.follow), nodes.length, byId) };
+      if (S.selected && !byId[S.selected]) S.selected = null;
+      S.focus = Math.min(S.focus, Math.max(0, nodes.length - 1));
+      writeSummary();
+      datalist.replaceChildren.apply(datalist, nodes.map(function (n) { return el("option", { value: n.id }); }));
+    }
+
+    function writeSummary() {
+      var nodes = S.nodes, rows = S.rows;
+      if (!nodes.length) { summary.textContent = "No sites match these settings."; return; }
+      var sites = new Set(nodes.map(function (n) { return n.id; }));
+      var posts = new Set(rows.filter(function (l) { return sites.has(l.site); }).map(function (l) { return l.post; }));
+      var lines = layerKeys.filter(function (k) { return layerOn[k]; }).map(function (k) { return LAYERS[k].sentence; });
+      var lineText = lines.length ? (lines.length === 1 ? lines[0] : lines.slice(0, -1).join(", ") + ", and " + lines[lines.length - 1]) : "no lines are drawn between sites";
+      var where = catSel.value ? " from posts in " + catSel.value : "";
+      summary.textContent = hubName + " links out to " + plural(nodes.length, "site") + where + " in this view: " + plural(d3.sum(nodes, function (n) { return n.n; }), "link") + " from " + plural(posts.size, "post") + ". On the map, sites closer to the center are linked more often, shape and color show the type of site, and " + lineText + ". Newest link: " + fmtDate(d3.max(rows, function (l) { return l.date; })) + ".";
+    }
+
+    function neighborsOf(id) {
+      var out = new Set();
+      layerKeys.forEach(function (k) { if (layerOn[k] && S.nb[k][id]) S.nb[k][id].forEach(function (s) { out.add(s); }); });
+      return out;
+    }
+
+    function update() {
+      compute();
+      if (S.view === "map") renderMap(); else renderTable();
+      renderPanel(false);
+    }
+
+    function applyLayers() {
+      layerKeys.forEach(function (k) { d3.select(svgEl).select(".lm-layer-" + k).attr("display", layerOn[k] ? null : "none"); });
+      highlight(S.selected);
+    }
+
+    function renderMap() {
+      if (mapView.hidden) return;
+      var nodes = S.nodes, edges = S.edges.post.map(function (e) { return { source: e.source, target: e.target, w: e.w }; });
+      var W = Math.max(300, stage.clientWidth);
+      var H = Math.max(380, Math.min(Number(root.dataset.height) || 680, Math.round(W * 0.95)));
+      var cx = W / 2, cy = H / 2, outer = Math.min(W, H) / 2 - 26, inner = Math.min(70, outer * 0.3);
+      var maxN = d3.max(nodes, function (d) { return d.n; }) || 1, minN = d3.min(nodes, function (d) { return d.n; }) || 1;
+      var ring = maxN === minN ? function () { return (inner + outer) / 2; } : d3.scaleLog().domain([maxN, minN]).range([inner, outer]).clamp(true);
+      var rad = function (d) { return 4 + Math.sqrt(d.n) * 2.1; };
+
+      /* Start each type in its own sector so types cluster, with a stable per-site offset. */
+      nodes.forEach(function (d) {
+        var h = 0;
+        for (var i = 0; i < d.id.length; i++) h = (h * 31 + d.id.charCodeAt(i)) % 1000;
+        var ang = (GROUPS.indexOf(d.group) / GROUPS.length) * 2 * Math.PI - Math.PI / 2 + ((h / 1000) - 0.5) * (2 * Math.PI / GROUPS.length) * 0.9;
+        d.x = cx + Math.cos(ang) * ring(d.n);
+        d.y = cy + Math.sin(ang) * ring(d.n);
+      });
+
+      /* Layout follows same-post lines only, so turning overlays on and off never moves the sites. */
+      d3.forceSimulation(nodes)
+        .force("ring", d3.forceRadial(function (d) { return ring(d.n); }, cx, cy).strength(0.9))
+        .force("cite", d3.forceLink(edges).id(function (d) { return d.id; }).distance(26).strength(function (e) { return Math.min(0.06, 0.008 * e.w); }))
+        .force("charge", d3.forceManyBody().strength(-8).distanceMax(120))
+        .force("collide", d3.forceCollide(function (d) { return Math.max(rad(d), narrow ? 11 : 6) + 1.5; }))
+        .stop().tick(320);
+
+      var byId = S.byId;
+      var svg = d3.select(svgEl).attr("viewBox", [0, 0, W, H].join(" ")).attr("height", H)
+        .attr("role", "group").attr("aria-label", "Link map of " + plural(nodes.length, "site") + ". Use the arrow keys to move between sites and Enter to show a site's links.")
+        .attr("aria-describedby", summary.id);
+      svg.selectAll("*").remove();
+      var g = svg.append("g").attr("class", "lm-zoomlayer");
+
+      g.append("g").attr("stroke", "currentColor").attr("stroke-opacity", 0.08).attr("aria-hidden", "true").selectAll("line").data(nodes).join("line")
+        .attr("class", "lm-edge lm-spoke").attr("x1", cx).attr("y1", cy).attr("x2", function (d) { return d.x; }).attr("y2", function (d) { return d.y; });
+
+      g.append("g").attr("class", "lm-layer-post").attr("stroke", "currentColor").attr("fill", "none").attr("aria-hidden", "true").selectAll("line").data(edges).join("line")
+        .attr("class", "lm-edge lm-cite").attr("stroke-opacity", function (e) { return Math.min(0.45, 0.05 + 0.07 * e.w); }).attr("stroke-width", function (e) { return Math.min(3, 0.5 + 0.35 * e.w); })
+        .attr("x1", function (e) { return e.source.x; }).attr("y1", function (e) { return e.source.y; }).attr("x2", function (e) { return e.target.x; }).attr("y2", function (e) { return e.target.y; });
+
+      if (layerKeys.indexOf("topic") >= 0) {
+        g.append("g").attr("class", "lm-layer-topic").attr("stroke", "currentColor").attr("fill", "none").attr("aria-hidden", "true").attr("stroke-dasharray", DASH.topic)
+          .selectAll("line").data(S.edges.topic).join("line")
+          .attr("class", function (e) { return "lm-edge lm-topic" + (e.strong ? "" : " lm-weak"); }).attr("stroke-opacity", function (e) { return 0.12 + 0.3 * (e.w - 0.7) / 0.3; }).attr("stroke-width", 1.1)
+          .attr("x1", function (e) { return byId[e.source].x; }).attr("y1", function (e) { return byId[e.source].y; }).attr("x2", function (e) { return byId[e.target].x; }).attr("y2", function (e) { return byId[e.target].y; });
+      }
+      if (layerKeys.indexOf("follow") >= 0) {
+        g.append("g").attr("class", "lm-layer-follow").attr("stroke", "currentColor").attr("fill", "none").attr("aria-hidden", "true").attr("stroke-dasharray", DASH.follow).attr("stroke-linecap", "round")
+          .selectAll("path").data(S.edges.follow).join("path")
+          .attr("class", function (e) { return "lm-edge lm-follow" + (e.strong ? "" : " lm-weak"); }).attr("stroke-opacity", function (e) { return Math.min(0.7, 0.25 + 0.08 * e.w); }).attr("stroke-width", function (e) { return Math.min(4, 1.6 + 0.3 * e.w); })
+          .attr("d", function (e) {
+            var s = byId[e.source], t = byId[e.target], mx = (s.x + t.x) / 2, my = (s.y + t.y) / 2;
+            var dx = t.x - s.x, dy = t.y - s.y, len = Math.sqrt(dx * dx + dy * dy) || 1, bend = Math.min(60, len * 0.25);
+            return "M" + s.x + "," + s.y + " Q" + (mx - dy / len * bend) + "," + (my + dx / len * bend) + " " + t.x + "," + t.y;
+          });
+      }
+
+      var hub = g.append("g").attr("transform", "translate(" + cx + "," + cy + ")").attr("aria-hidden", "true");
+      hub.append("circle").attr("r", 9).attr("fill", "currentColor");
+      hub.append("text").attr("class", "lm-hub-label").attr("y", 25).attr("text-anchor", "middle").text(hubName);
+
+      var labelCount = narrow ? 10 : 24;
+      var labelCut = nodes.length > labelCount ? nodes[labelCount].n + 1 : 0;
+      var node = g.append("g").selectAll("g").data(nodes).join("g")
+        .attr("class", "lm-node").attr("role", "button").attr("aria-label", describe)
+        .attr("tabindex", function (d, i) { return i === S.focus ? 0 : -1; })
+        .attr("transform", function (d) { return "translate(" + d.x + "," + d.y + ")"; });
+
+      /* An invisible hit area keeps every site at least 24px wide for touch. */
+      node.append("circle").attr("class", "lm-hit").attr("r", function (d) { return Math.max(12, rad(d) + 2); }).attr("fill", "transparent");
+      node.append("circle").attr("class", "lm-ring").attr("r", function (d) { return rad(d) + 4; });
+      node.append("path").attr("class", "lm-shape").attr("d", function (d) { return symbolPath(d.group, Math.PI * rad(d) * rad(d)); }).attr("fill", function (d) { return COLORS[d.group]; });
+      node.filter(function (d) { return d.n >= labelCut && d.n > 1; }).append("text").attr("aria-hidden", "true")
+        .attr("x", function (d) { return d.x > W * 0.68 ? -rad(d) - 4 : rad(d) + 4; }).attr("text-anchor", function (d) { return d.x > W * 0.68 ? "end" : "start"; })
+        .attr("dy", "0.35em").text(function (d) { return d.id; });
+
+      node.on("pointerenter", function (ev, d) { if (ev.pointerType === "mouse") { highlight(d.id); showTip(d, ev.clientX, ev.clientY); } })
+        .on("pointermove", function (ev, d) { if (ev.pointerType === "mouse") showTip(d, ev.clientX, ev.clientY); })
+        .on("pointerleave", function () { tip.hidden = true; highlight(S.selected); })
+        .on("click", function (ev, d) {
+          S.focus = nodes.indexOf(d);
+          select(d.id, ev.pointerType !== "mouse");
+        })
+        .on("focus", function (ev, d) {
+          var r = this.getBoundingClientRect();
+          highlight(d.id);
+          showTip(d, r.right, r.bottom);
+        })
+        .on("blur", function () { tip.hidden = true; highlight(S.selected); })
+        .on("keydown", function (ev, d) {
+          var i = nodes.indexOf(d), next = null;
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown") next = Math.min(nodes.length - 1, i + 1);
+          else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") next = Math.max(0, i - 1);
+          else if (ev.key === "Home") next = 0;
+          else if (ev.key === "End") next = nodes.length - 1;
+          else if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(d.id, true); return; }
+          else if (ev.key === "Escape" && S.selected) { select(null, false); return; }
+          if (next === null) return;
+          ev.preventDefault();
+          focusNode(next);
+        });
+
+      setZoom(S.zoom);
+      applyLayers();
+    }
+
+    function focusNode(i) {
+      S.focus = i;
+      var all = svgEl.querySelectorAll(".lm-node");
+      all.forEach(function (n, j) { n.setAttribute("tabindex", j === i ? "0" : "-1"); });
+      if (all[i]) all[i].focus();
+    }
+
+    var zoomer = null;
+    function setZoom(on) {
+      S.zoom = on;
+      zoomBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      zoomBtn.textContent = on ? "Zoom on" : "Zoom";
+      stage.classList.toggle("lm-zooming", on);
+      var svg = d3.select(svgEl), layer = svg.select(".lm-zoomlayer");
+      if (on) {
+        zoomer = d3.zoom().scaleExtent([0.6, 6]).on("zoom", function (ev) { layer.attr("transform", ev.transform); });
+        svg.call(zoomer);
+      } else {
+        svg.on(".zoom", null);
+        layer.attr("transform", null);
+        if (svgEl.__zoom) svgEl.__zoom = d3.zoomIdentity;
+      }
+    }
+    zoomBtn.addEventListener("click", function () {
+      setZoom(!S.zoom);
+      announce(S.zoom ? "Zoom on. Pinch, drag or scroll to move around the map." : "Zoom off. The map is back to its full view.");
+    });
+
+    function endId(x) { return typeof x === "string" ? x : x.id; }
+    function highlight(id) {
+      var near = id ? new Set([id].concat(Array.from(neighborsOf(id)))) : null;
+      var svg = d3.select(svgEl);
+      svg.classed("lm-dim", !!near);
+      svg.selectAll(".lm-node").classed("lm-near", function (d) { return near && near.has(d.id); }).classed("lm-on", function (d) { return d.id === S.selected; })
+        .attr("aria-pressed", function (d) { return d.id === S.selected ? "true" : "false"; });
+      svg.selectAll(".lm-spoke").classed("lm-near", function (d) { return near && d.id === id; });
+      svg.selectAll(".lm-cite, .lm-topic, .lm-follow").classed("lm-near", function (e) { return near && (endId(e.source) === id || endId(e.target) === id); });
+    }
+
+    function showTip(d, clientX, clientY) {
+      var kids = [el("b", { text: d.id }), TYPE_NAMES[d.code], el("br"), plural(d.n, "link") + " in " + plural(d.posts, "post"), el("br"), "Last linked " + fmtDate(d.last)];
+      var top = hasCats ? topEntries(d.prof, 2).map(function (e) { return e[0]; }) : [];
+      if (top.length) kids.push(el("br"), "Mostly in " + top.join(" and "));
+      tip.replaceChildren.apply(tip, kids);
+      tip.hidden = false;
+      var b = stage.getBoundingClientRect();
+      var x = clientX - b.left + 12, y = clientY - b.top + 12;
+      if (x + tip.offsetWidth > stage.clientWidth) x = Math.max(4, clientX - b.left - tip.offsetWidth - 12);
+      if (y + tip.offsetHeight > stage.clientHeight) y = Math.max(4, clientY - b.top - tip.offsetHeight - 12);
+      tip.style.left = x + "px"; tip.style.top = y + "px";
+    }
+
+    function select(id, moveFocus) {
+      S.selected = id && S.selected !== id ? id : null;
+      highlight(S.selected);
+      if (S.view === "list") renderTable(); else renderPanel(moveFocus);
+      var d = S.selected && S.byId[S.selected];
+      announce(d ? d.id + " selected: " + plural(d.n, "link") + " in " + plural(d.posts, "post") + "." : "Selection cleared.");
+    }
+
+    function setCategory(c) {
+      catSel.value = c;
+      onCategory();
+    }
+    function onCategory() {
+      var c = catSel.value;
+      try { history.replaceState(null, "", c ? "#category=" + encodeURIComponent(c) : location.pathname + location.search); } catch (e) {}
+      update();
+      announce((c ? "Showing links from posts in " + c + ". " : "Showing all categories. ") + plural(S.nodes.length, "site") + " shown.");
+    }
+
+    function siteButton(s) {
+      var b = el("button", { type: "button", class: "lm-linkbtn", text: s });
+      b.addEventListener("click", function () {
+        S.focus = S.nodes.indexOf(S.byId[s]);
+        S.selected = null; select(s, true);
+        if (S.view === "list") { var t = tbody.querySelector('button[aria-expanded="true"]'); if (t) t.focus(); }
+      });
+      return b;
+    }
+
+    function detail(d) {
+      var items = d.links.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (l) {
+        return el("li", null, [el("a", { href: l.url, text: l.text }), el("br"), el("small", null, ["from ", el("a", { href: l.post, text: l.postTitle }), ", " + fmtDate(l.date)])]);
+      });
+      var h = el("h3", { text: d.id, tabindex: "-1" });
+      var box = el("div", { class: "lm-detail" }, [h, el("p", { class: "lm-meta", text: TYPE_NAMES[d.code] + " · " + plural(d.n, "link") + " in " + plural(d.posts, "post") })]);
+      var cats = hasCats ? topEntries(d.prof, 6) : [];
+      if (cats.length) {
+        var cp = el("p", { class: "lm-cat-list" }, ["Linked from posts in "]);
+        cats.forEach(function (e, i) {
+          var b = el("button", { type: "button", class: "lm-linkbtn", text: e[0] });
+          b.setAttribute("aria-label", "Show only " + e[0] + " (" + plural(e[1], "link") + " to " + d.id + ")");
+          b.addEventListener("click", function () { setCategory(e[0]); });
+          cp.append(b, " (" + e[1] + ")", i < cats.length - 1 ? ", " : ".");
+        });
+        box.append(cp);
+      }
+      box.append(el("ul", null, items));
+      layerKeys.forEach(function (k) {
+        if (S.view === "map" && !layerOn[k]) return;
+        var near = Array.from(S.nb[k][d.id] || []).sort(function (a, b) { return S.byId[b].n - S.byId[a].n; }).slice(0, 12);
+        if (!near.length) return;
+        var p = el("p", { class: "lm-near-list" }, [LAYERS[k].near]);
+        near.forEach(function (s, i) { p.append(siteButton(s), i < near.length - 1 ? ", " : "."); });
+        box.append(p);
+      });
+      return { box: box, heading: h };
+    }
+
+    function renderPanel(moveFocus) {
+      var d = S.view === "map" && S.selected && S.byId[S.selected];
+      if (!d) { panel.replaceChildren(); return; }
+      var out = detail(d);
+      panel.replaceChildren(out.box);
+      if (moveFocus) out.heading.focus();
+    }
+
+    /* The list view: a sortable table, with a site's links opening beneath its row. */
+    function renderTable() {
+      if (listView.hidden) return;
+      var key = S.sort.key, dir = S.sort.dir;
+      var val = function (d) { return key === "type" ? TYPE_NAMES[d.code] : key === "cat" ? (mainCat(d) || "\uffff") : d[key]; };
+      var rows = S.nodes.slice().sort(function (a, b) {
+        var x = val(a), y = val(b);
+        return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir || b.n - a.n;
+      });
+      root.querySelectorAll(".lm-table th").forEach(function (th) {
+        var btn = th.querySelector("button"); if (!btn) return;
+        var k = btn.dataset.sort;
+        if (k === key) th.setAttribute("aria-sort", dir === 1 ? "ascending" : "descending"); else th.removeAttribute("aria-sort");
+      });
+      var frag = [];
+      rows.forEach(function (d) {
+        var open = d.id === S.selected;
+        var b = el("button", { type: "button", class: "lm-linkbtn", "aria-expanded": open ? "true" : "false" }, [swatch(d.group), d.id]);
+        b.addEventListener("click", function () { select(d.id, false); var nb = tbody.querySelector('button[aria-expanded="true"]') || findRowButton(d.id); if (nb) nb.focus(); });
+        b.dataset.site = d.id;
+        var cells = [el("th", { scope: "row", style: "font-weight:inherit;text-align:left;padding:.5rem;border-bottom:1px solid var(--lm-line);white-space:normal" }, [b]), el("td", { text: narrow ? d.group : TYPE_NAMES[d.code] })];
+        if (hasCats) cells.push(el("td", { class: "lm-hide-narrow", text: mainCat(d) }));
+        cells.push(el("td", { class: "lm-num", text: d.n.toLocaleString() }), el("td", { class: "lm-num lm-hide-narrow", text: d.posts.toLocaleString() }), el("td", { class: "lm-num", text: fmtDate(d.last) }));
+        frag.push(el("tr", null, cells));
+        if (open) frag.push(el("tr", { class: "lm-detailrow" }, [el("td", { colspan: String(colCount) }, [detail(d).box])]));
+      });
+      if (!rows.length) frag.push(el("tr", null, [el("td", { colspan: String(colCount), text: "No sites match these settings." })]));
+      tbody.replaceChildren.apply(tbody, frag);
+    }
+    function findRowButton(id) { var r = null; tbody.querySelectorAll("button[data-site]").forEach(function (b) { if (b.dataset.site === id) r = b; }); return r; }
+
+    root.querySelectorAll(".lm-table th button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var k = btn.dataset.sort;
+        S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === "id" || k === "type" || k === "cat" ? 1 : -1) };
+        renderTable();
+        btn.focus();
+      });
+    });
+
+    search.addEventListener("change", function () {
+      var id = search.value.trim().toLowerCase().replace(/^www\./, "");
+      if (S.byId[id]) { S.focus = S.nodes.indexOf(S.byId[id]); S.selected = null; select(id, S.view === "map"); if (S.view === "list") { var b = findRowButton(id); if (b) b.focus(); } }
+      else if (id) announce("No site called " + id + " in this view.");
+    });
+    rangeSel.addEventListener("change", function () { update(); announce(plural(S.nodes.length, "site") + " shown."); });
+    minSel.addEventListener("change", function () { update(); announce(plural(S.nodes.length, "site") + " shown."); });
+    catSel.addEventListener("change", onCategory);
+    var lastW = 0;
+    new ResizeObserver(function () {
+      if (Math.abs(root.clientWidth - lastW) < 40) return;
+      lastW = root.clientWidth;
+      narrow = root.clientWidth < 600;
+      root.classList.toggle("lm-narrow", narrow);
+      renderMap();
+    }).observe(root);
+
+    compute();
+    setView(S.view);
+    if (!links.length) summary.textContent = "No outbound links were found in posts.";
+  }
+
+  function start() { loadD3(function () { document.querySelectorAll(".linkmap:not([data-ready])").forEach(init); }); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>
