@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "title": "Link Map",
+  "description": "Draws an interactive map of every website your posts link to, grouped by type and joined by shared posts and categories. Add {{< linkmap >}} to any page.",
+  "fields": [
+    {
+      "field": "params.linkmap_other_domains",
+      "label": "Other addresses for this blog",
+      "placeholder": "Old domains to leave out, separated by spaces (example: myname.micro.blog oldblog.com)"
+    },
+    {
+      "field": "params.linkmap_national",
+      "label": "National news & magazines",
+      "placeholder": "Domains separated by spaces (example: nytimes.com theatlantic.com)"
+    },
+    {
+      "field": "params.linkmap_local",
+      "label": "Local & regional news",
+      "placeholder": "Domains separated by spaces (example: chicagoreader.com wpr.org)"
+    },
+    {
+      "field": "params.linkmap_independent",
+      "label": "Independent blogs & newsletters",
+      "placeholder": "Domains separated by spaces (example: kottke.org pluralistic.net)"
+    },
+    {
+      "field": "params.linkmap_academic",
+      "label": "Academic & research",
+      "placeholder": "Domains separated by spaces (example: arxiv.org pewresearch.org)"
+    },
+    {
+      "field": "params.linkmap_reference",
+      "label": "Reference & archives",
+      "placeholder": "Domains separated by spaces (example: wikipedia.org archive.org)"
+    },
+    {
+      "field": "params.linkmap_video",
+      "label": "Video",
+      "placeholder": "Domains separated by spaces (example: youtube.com vimeo.com)"
+    },
+    {
+      "field": "params.linkmap_audio",
+      "label": "Audio, music & podcasts",
+      "placeholder": "Domains separated by spaces (example: bandcamp.com kexp.org)"
+    },
+    {
+      "field": "params.linkmap_books",
+      "label": "Books & publishers",
+      "placeholder": "Domains separated by spaces (example: bookshop.org versobooks.com)"
+    },
+    {
+      "field": "params.linkmap_organizations",
+      "label": "Organizations, companies & tools",
+      "placeholder": "Domains separated by spaces (example: github.com ftc.gov)"
+    },
+    {
+      "field": "params.linkmap_social",
+      "label": "Social platforms",
+      "placeholder": "Domains separated by spaces (example: bsky.app reddit.com)"
+    }
+  ]
+}
